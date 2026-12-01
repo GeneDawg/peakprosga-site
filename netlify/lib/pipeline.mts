@@ -2,7 +2,8 @@
 //   Assigned       -> Scheduled       when the contractor signs the estimate (Eddie gets a "schedule it" task)
 //   Job Completed  -> Invoiced        creates the Net 5 invoice from the signed estimate (Shadie gets a "send invoice" task)
 //   Invoiced       -> Paid & Closed   once the invoice is paid and the payment has cleared; open tasks are completed
-// Moving a job to Job Completed stays a person's call (Eddie/Shadie), because only they know the work is done.
+//   Scheduled      -> (task for Gene) when job photos are uploaded after it was scheduled: review them and move it to Job Completed
+// Moving a job to Job Completed stays a person's call, because only a person knows the work is done.
 import { accounts, jnAll, loadJobs, norm, peakSquares } from "./portal.mts";
 import { creditFor } from "./rewards.mts";
 import { addTask, buildEstimate, contractorFor, createInvoiceFromEstimate, jnWrite, jobTasks, money, round2, setStatus, USERS, NET_DAYS } from "./billing.mts";
@@ -49,6 +50,14 @@ export function measuredSquares(job: any): number {
 const live = (x: any) => !x.is_archived && x.is_active !== false && norm(x.status_name) !== "void";
 const isSigned = (e: any) => !!e.esigned || Number(e.date_signed || 0) > 0 || /^(signed|approved|accepted)/i.test(String(e.signature_status || "")) || /approved|accepted|signed/i.test(String(e.status_name || ""));
 const isSent = (e: any) => Number(e.date_sign_requested || 0) > 0 || /sent|requested/i.test(String(e.signature_status || "")) || /sent/i.test(String(e.status_name || ""));
+
+/** Photos on a job uploaded after `since` (JobNimbus seconds). */
+export async function photosSince(jnid: string, since: number): Promise<number> {
+  const rows = await jnAll("/files", { filter: JSON.stringify({ must: [{ term: { "related.id": jnid } }] }) }, 3);
+  return rows.filter((f: any) => !f.is_archived && f.is_active !== false
+    && (norm(f.record_type_name) === "photo" || /^image\//.test(String(f.content_type || "")))
+    && Number(f.date_file_created || f.date_created || 0) > since).length;
+}
 
 export type Action = { job: string; status: string; did: string };
 
@@ -98,6 +107,21 @@ export async function runPipeline(opts: { dry?: boolean } = {}) {
         } else if (est && isSent(est) && STATUS.sent && status !== STATUS.sent) {
           log(job, `estimate #${est.number} sent for signature -> ${STATUS.sent}`);
           if (!dry) await setStatus(job, STATUS.sent);
+        }
+        continue;
+      }
+      // 1b. Scheduled and photos have come in since: one task for Gene to review them and move the job to Job Completed.
+      // Internal only (a task for Gene; nothing goes to the contractor or homeowner). PORTAL_PHOTO_TASK_OFF=1 turns it off.
+      if (status === STATUS.scheduled) {
+        if (!Netlify.env.get("PORTAL_PHOTO_TASK_OFF")) {
+          const n = await photosSince(job.jnid, Number(job.date_status_change || 0));
+          if (n > 0) {
+            const title = `Gene: photos uploaded - review and move to ${STATUS.completed} - ${job.name}`;
+            log(job, `${n} photo(s) uploaded since scheduled -> task for Gene to review and complete`);
+            if (!dry) await addTask(job, title,
+              `${n} photo(s) were uploaded to this job after it was scheduled. Look them over; if the work is done, change the status to ${STATUS.completed}. The invoice is then created automatically (within 15 minutes) and Shadie gets a task to send it.`,
+              USERS.gene, 0);
+          }
         }
         continue;
       }

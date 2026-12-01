@@ -1,6 +1,6 @@
 import type { Config } from "@netlify/functions";
 import { handleError, HttpError, json, jn, jnAll, readSession } from "../lib/portal.mts";
-import { measuredSquares, measurementFields } from "../lib/pipeline.mts";
+import { measuredSquares, measurementFields, photosSince, runPipeline } from "../lib/pipeline.mts";
 
 // GDRR admin only. GET ?job=<JobNimbus job id> -> shows which measurement-looking fields the JobNimbus API returns for that job
 // and what square count the automation would use. Read-only: changes nothing.
@@ -14,6 +14,11 @@ export default async (req: Request) => {
       const all = await jnAll("/v2/products", {}, 5);
       const pick = all.filter((p: any) => /wash|tune|peak 301/i.test(String(p.name || "")));
       return json({ count: pick.length, products: pick.map((p: any) => ({ name: p.name, jnid: p.jnid, active: p.is_active, item_type: p.item_type, description: String(p.description || "").slice(0, 60), uoms: p.uoms })) });
+    }
+    if (q.get("pipeline")) return json(await runPipeline({ dry: true })); // what the next 15-minute run would do; changes nothing
+    if (q.get("photos")) {
+      const job = await jn(`/jobs/${encodeURIComponent(q.get("photos")!)}`);
+      return json({ job: job?.name, status: job?.status_name, scheduledAt: job?.date_status_change, photosSinceScheduled: await photosSince(job.jnid, Number(job?.date_status_change || 0)) });
     }
     const id = q.get("job");
     if (!id) throw new HttpError(400, "Add ?job=<job id>.");
