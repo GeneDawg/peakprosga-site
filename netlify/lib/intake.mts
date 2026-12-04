@@ -1,5 +1,6 @@
 // Turns a peakprosga.com assignment (Netlify form "PeakProsGA-Assignment") into JobNimbus records:
-//   1. the contractor as the job's main contact (homeowner details live on the job, not as a contact)
+//   1. the contractor as the job's main contact (homeowner details live on the job; the homeowner becomes a
+//      Customer related contact ONLY when the contractor ticked the consent box on a signed-in submission)
 //   2. a Peak 301 Referral job (status Assigned) under the right contractor, with the form details filled in
 //   3. a task for Shadie (who signs in as Gene) to order the EagleView QuickSquares report
 //   4. a task for Eddie with the job price and labor pay ($20 per square, confirmed from EagleView)
@@ -91,7 +92,8 @@ export function summarize(a: Assignment, acct: Account | null) {
   const lines = [
     `Peak 301 referral from ${acct ? acct.name : clean(a.company) + " (CONTRACTOR NEEDS REVIEW)"}`,
     `Submitted by: ${clean(a.contact_name)} · ${clean(a.contact_phone)} · ${clean(a.contact_email)}`,
-    `Homeowner: ${clean(a.homeowner_name)} · ${clean(a.homeowner_phone)}`,
+    `Homeowner: ${clean(a.homeowner_name)} · ${clean(a.homeowner_phone)}${a.homeowner_email ? " · " + clean(a.homeowner_email) : ""}`,
+    hasConsent(a) ? `Homeowner text/email consent: YES, attested by the contractor (${clean(a.consent_version) || "v?"}, ${clean(a.consent_timestamp) || "no timestamp"})` : "Homeowner text/email consent: NOT given - do not message the homeowner",
     `Property: ${clean(a.property_address)}`,
     `Roof size (contractor): ${sq ? sq + " sq" : "not given"} · Age: ${clean(a.roof_age) || "—"} · Type: ${clean(a.roof_type) || "—"}`,
     `Two story: ${clean(a.two_story) || "—"} · Steep pitch: ${clean(a.pitch) || "—"} · Damage: ${clean(a.damage) || "—"}`,
@@ -102,6 +104,11 @@ export function summarize(a: Assignment, acct: Account | null) {
     `Scope: wash=${scopeOf(a).wash}; tuneup=${scopeOf(a).tuneup}`,
   ].filter(Boolean);
   return { text: lines.join("\n"), sq, price };
+}
+
+/** The contractor ticked the form's consent box (Netlify sends a checked box as its value). */
+export function hasConsent(a: Assignment): boolean {
+  return /^(yes|on|true)$/i.test(clean(a.homeowner_text_consent));
 }
 
 const day = 86400;
@@ -119,8 +126,8 @@ export async function createFromAssignment(a: Assignment, opts: { test?: boolean
   const tag = opts.test ? "TEST - " : opts.unverified ? "CHECK - " : "";
 
   // 1. Main contact = the contractor (our client: they sign the estimate and pay the invoice).
-  //    The homeowner is assignment data on the job (description), not a JobNimbus contact, so nothing
-  //    in JobNimbus can ever message the homeowner. Only when no contractor is matched (unverified form)
+  //    The homeowner is assignment data on the job (description). Without the contractor's consent box they
+  //    are NOT a JobNimbus contact, so nothing can message them (see 1b for the consent case). Only when no contractor is matched (unverified form)
   //    do we create a flagged placeholder contact so the job can exist until a person fixes it.
   let primaryId = acct?.contactId || null;
   let placeholder: any = null;
@@ -128,7 +135,7 @@ export async function createFromAssignment(a: Assignment, opts: { test?: boolean
     placeholder = await jnWrite("POST", "/contacts", {
       ...splitName(a.company || "Unmatched contractor"),
       display_name: `CHECK - ${clean(a.company) || "Unmatched contractor"} (set the real contractor as main contact)`,
-      record_type_name: "Referral Partner",
+      record_type_name: "Customer",
       status_name: "New",
       description: "Placeholder: the assignment's contractor was not matched. Replace with the contractor's contact.",
       sales_rep: USERS.gene,
@@ -136,8 +143,36 @@ export async function createFromAssignment(a: Assignment, opts: { test?: boolean
     primaryId = placeholder.jnid;
   }
 
+  // 1b. Homeowner as a Customer related contact, so the application-day texts/email can reach them.
+  //     Only with the contractor's consent attestation AND a verified (signed-in) submission. Never fails the
+  //     intake: if this step errors the job is still created and Shadie is told in the job description.
+  let homeownerId: string | null = null;
+  let homeownerNote = "";
+  if (hasConsent(a) && !opts.unverified && (clean(a.homeowner_phone) || clean(a.homeowner_email))) {
+    try {
+      const ho = await jnWrite("POST", "/contacts", {
+        ...splitName(a.homeowner_name || "Homeowner"),
+        display_name: clean(a.homeowner_name) || "Homeowner",
+        record_type_name: "Customer",
+        mobile_phone: clean(a.homeowner_phone),
+        email: clean(a.homeowner_email),
+        address_line1: addr.address_line1,
+        city: addr.city,
+        state_text: addr.state_text,
+        zip: addr.zip,
+        description: `Homeowner on a Peak 301 referral from ${acct ? acct.name : clean(a.company)}. Consent to job-update texts/email attested by the contractor on the assignment form (${clean(a.consent_version)}, ${clean(a.consent_timestamp)}).`,
+        sales_rep: USERS.gene,
+      });
+      homeownerId = ho.jnid;
+    } catch (e) {
+      console.error("homeowner contact failed", e);
+      homeownerNote = "\nNOTE: the homeowner contact could not be created automatically. Add them as a Customer related contact by hand before turning on any homeowner messages.";
+    }
+  }
+
   // 2. Job under the contractor
   const related: { id: string }[] = [{ id: primaryId! }];
+  if (homeownerId) related.push({ id: homeownerId });
   const fields: Record<string, unknown> = {};
   const age = roofAge(a.roof_age);
   if (age) fields["Roof Age"] = age;
@@ -149,11 +184,21 @@ export async function createFromAssignment(a: Assignment, opts: { test?: boolean
     primary: { id: primaryId },
     related,
     ...addr,
-    description: text,
+    description: text + homeownerNote,
     source_name: acct?.sources?.[0],
     sales_rep: USERS.gene,
     ...fields,
   });
+
+  // The JobNimbus "Homeowner Text Consent" field is what the homeowner automations check. Set in a separate
+  // call so a field-format problem can never block the job itself.
+  if (homeownerId) {
+    try {
+      await jnWrite("PUT", `/jobs/${job.jnid}`, { "Homeowner Text Consent": true });
+    } catch (e) {
+      console.error("could not set Homeowner Text Consent", e);
+    }
+  }
 
   // 3. Shadie: order EagleView
   const t = now();
@@ -186,5 +231,5 @@ export async function createFromAssignment(a: Assignment, opts: { test?: boolean
     date_end: t + 2 * day,
   });
 
-  return { contractor: acct?.key || null, primaryContact: primaryId, placeholder: placeholder?.jnid || null, job: job.jnid, tasks: [shadie.jnid, eddie.jnid] };
+  return { contractor: acct?.key || null, primaryContact: primaryId, homeowner: homeownerId, placeholder: placeholder?.jnid || null, job: job.jnid, tasks: [shadie.jnid, eddie.jnid] };
 }
