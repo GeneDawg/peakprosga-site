@@ -21,25 +21,27 @@ export default async (req: Request) => {
     }
     const body = await req.json();
     const dry = body.dryRun !== false;
-    const data: Record<string, any> = body.data || {};   // normalized street -> note text
+    const data: Record<string, any> = body.data || {};   // normalized street -> [type,hail,wind,total,date,permit,city,zip]
     const patch: Record<string, any> = body.patch || {}; // fields set on every contact
     const nstreet = (s: any) => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
-    let matched = 0, updated = 0; const errors: string[] = [];
+    let matched = 0, updated = 0, cityFixed = 0; const errors: string[] = []; const unmatched: string[] = [];
     const todo = rows.slice(body.offset || 0, (body.offset || 0) + (body.limit || 1000));
     for (const c of todo) {
-      const key = nstreet(c.address_line1) + "|" + String(c.zip || "").slice(0, 5);
-      const note = data[key];
-      if (note) matched++;
+      const d = data[nstreet(c.address_line1)];
       const upd: Record<string, any> = { ...patch };
-      if (note) {
+      if (d) {
+        matched++;
+        const [lt, h, w, t, dt, perm, city, zip] = d;
+        const note = "StormView damage: " + (lt === "NONE" ? "none flagged" : String(lt).replace("_", " + ")) + " (hail indicators " + h + ", wind " + w + ", total " + t + ")" + (dt ? "; drone photo " + dt : "") + (perm ? "; roof permit " + perm : "") + ". Report link expired (StormView canceled Dec 2026).";
         const cur = String(c.description || "");
         if (!cur.includes("StormView damage:")) upd.description = (cur ? cur + "\n\n" : "") + note;
-      }
+        if (city && (c.city !== city || String(c.zip || "").slice(0, 5) !== zip)) { upd.city = city; upd.zip = zip; cityFixed++; }
+      } else unmatched.push(String(c.address_line1 || ""));
       if (dry) continue;
       const r = await fetch(BASE + "/contacts/" + c.jnid, { method: "PUT", headers: H(), body: JSON.stringify(upd) });
       if (r.ok) updated++; else errors.push(c.jnid + ":" + r.status + ":" + (await r.text()).slice(0, 120));
     }
-    return Response.json({ dry, total: rows.length, processed: todo.length, matched, updated, errors: errors.slice(0, 10) });
+    return Response.json({ dry, total: rows.length, processed: todo.length, matched, cityFixed, updated, unmatched: unmatched.slice(0, 20), errors: errors.slice(0, 10) });
   } catch (e: any) {
     return Response.json({ error: String(e?.message || e).slice(0, 300) }, { status: 500 });
   }
