@@ -60,15 +60,17 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     <img src="/assets/brand/peak301pros-ga-logo.png" alt="Peak 301 Pros">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="muted" id="upd"></span><button class="btn" id="refresh" type="button">Refresh</button><button class="btn" id="out" type="button">Sign out</button></div>
   </header>
-  <div class="tag" style="margin-top:18px">All states · view only</div>
+  <div class="tag" style="margin-top:18px">All markets · view only</div>
   <h1>National Dashboard</h1>
-  <p class="sub">Every Peak 301 Pros state site in one place: jobs, invoices and payments.</p>
+  <p class="sub">Every Peak 301 Pros market in one place: referral partners, jobs, invoices and payments.</p>
   <div id="warns"></div>
   <div class="tiles" id="tiles"></div>
-  <h2>By state</h2>
-  <div class="scroll"><table><thead><tr><th>State</th><th class="n">Contractors</th><th class="n">Jobs</th><th class="n">Fulfilled</th><th class="n">Invoiced</th><th class="n">Outstanding</th><th class="n">Paid</th></tr></thead><tbody id="bystate"></tbody></table></div>
+  <h2>By market</h2>
+  <div class="scroll"><table><thead><tr><th>Market</th><th class="n">Partners</th><th class="n">Jobs</th><th class="n">Fulfilled</th><th class="n">Invoiced</th><th class="n">Outstanding</th><th class="n">Paid</th></tr></thead><tbody id="bystate"></tbody></table></div>
+  <div class="stbar" id="chips" style="margin-top:22px"></div>
+  <h2>Referral partners</h2>
+  <div class="scroll"><table><thead><tr><th>Market</th><th>Partner</th><th class="n">Jobs</th><th class="n">Fulfilled</th><th class="n">Outstanding</th><th class="n">Paid</th></tr></thead><tbody id="partners"></tbody></table></div>
   <h2>All jobs</h2>
-  <div class="stbar" id="chips"></div>
   <div class="scroll"><table><thead><tr><th>State</th><th>Contractor</th><th>Homeowner / property</th><th>Assigned</th><th>Fulfilled</th><th>Invoice</th><th class="n">Amount</th></tr></thead><tbody id="rows"></tbody></table></div>
 </div>
 
@@ -78,7 +80,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>Number(n||0).toLocaleString("en-US",{style:"currency",currency:"USD"});
 const fmtD=s=>s?new Date(s+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"—";
-const STATES=[["GA","Georgia"],["SC","South Carolina"],["FL","Florida"],["AZ","Arizona"],["TX","Texas"]];
+const STATES=[["GA","Georgia"],["SC","South Carolina"],["FL","Florida"],["AZ","Arizona"],["TX","Houston"]];
 let code="",data={},filter="ALL";
 try{code=sessionStorage.getItem("p3p_nat")||""}catch(e){}
 
@@ -108,8 +110,16 @@ function render(){
   $("warns").innerHTML=all.filter(s=>!s.ok).map(s=>`<div class="warn"><b>${esc(s.name)}</b>: ${esc(s.error||"not loaded")}</div>`).join("");
   $("bystate").innerHTML=STATES.map(([c,n])=>{const s=data[c];if(!s)return`<tr><td>${n}</td><td colspan="6" class="muted">Loading…</td></tr>`;
     const js=s.jobs||[],iv=js.filter(j=>j.invoice),d=iv.filter(j=>!j.invoice.isPaid),p=iv.filter(j=>j.invoice.isPaid);
-    return`<tr><td><b>${esc(n)}</b>${s.ok?"":' <span class="pill wait">unavailable</span>'}</td><td class="n">${new Set(js.map(j=>j.contractor)).size}</td><td class="n">${js.length}</td><td class="n">${js.filter(j=>j.fulfilled).length}</td><td class="n">${iv.length}</td><td class="n">${money(d.reduce((a,j)=>a+j.invoice.due,0))}</td><td class="n">${money(p.reduce((a,j)=>a+j.invoice.total,0))}</td></tr>`}).join("");
-  $("chips").innerHTML=[["ALL","All states"],...STATES].map(([c,n])=>`<button type="button" class="chip" data-c="${c}" aria-pressed="${filter===c}">${esc(n)}</button>`).join("");
+    return`<tr><td><b>${esc(n)}</b>${s.ok?"":' <span class="pill wait">unavailable</span>'}</td><td class="n">${(s.contractors&&s.contractors.length)||new Set(js.map(j=>j.contractor)).size}</td><td class="n">${js.length}</td><td class="n">${js.filter(j=>j.fulfilled).length}</td><td class="n">${iv.length}</td><td class="n">${money(d.reduce((a,j)=>a+j.invoice.due,0))}</td><td class="n">${money(p.reduce((a,j)=>a+j.invoice.total,0))}</td></tr>`}).join("");
+  $("chips").innerHTML=[["ALL","All markets"],...STATES].map(([c,n])=>`<button type="button" class="chip" data-c="${c}" aria-pressed="${filter===c}">${esc(n)}</button>`).join("");
+  const pr=[];
+  for(const [c,n] of STATES){ if(filter!=="ALL"&&filter!==c)continue; const s=data[c]; if(!s)continue;
+    const js=s.jobs||[]; const names=new Set([...(s.contractors||[]).map(a=>a.name),...js.map(j=>j.contractor)]);
+    for(const nm of names){ const mine=js.filter(j=>j.contractor===nm), iv=mine.filter(j=>j.invoice);
+      pr.push({c,n,nm,jobs:mine.length,ful:mine.filter(j=>j.fulfilled).length,due:iv.filter(j=>!j.invoice.isPaid).reduce((a,j)=>a+j.invoice.due,0),paid:iv.filter(j=>j.invoice.isPaid).reduce((a,j)=>a+j.invoice.total,0)}); } }
+  pr.sort((a,b)=>a.n.localeCompare(b.n)||b.jobs-a.jobs||a.nm.localeCompare(b.nm));
+  const fname=filter==="ALL"?"":(STATES.find(x=>x[0]===filter)||[])[1]+" ";
+  $("partners").innerHTML=pr.length?pr.map(r=>`<tr><td><b>${esc(r.n)}</b></td><td>${esc(r.nm)}</td><td class="n">${r.jobs}</td><td class="n">${r.ful}</td><td class="n">${money(r.due)}</td><td class="n">${money(r.paid)}</td></tr>`).join(""):`<tr><td colspan="6" class="muted">No ${esc(fname)}referral partners yet.</td></tr>`;
   const list=jobs.filter(j=>filter==="ALL"||j.state===filter).sort((a,b)=>(b.fulfilled||b.assigned||"").localeCompare(a.fulfilled||a.assigned||""));
   $("rows").innerHTML=list.length?list.map(j=>{const[s,c]=status(j);return`<tr><td><b>${esc(j.state)}</b></td><td>${esc(j.contractor)}</td><td><b>${esc(j.owner)}</b><div class="muted">${esc(j.address)}</div></td><td>${fmtD(j.assigned)}</td><td>${fmtD(j.fulfilled)}</td><td><span class="pill ${c}">${s}</span></td><td class="n">${j.invoice?money(j.invoice.total):"—"}</td></tr>`}).join(""):`<tr><td colspan="7" class="muted">No jobs yet.</td></tr>`;
 }
