@@ -33,7 +33,8 @@ export default async (req: Request) => {
         matched++;
         const [lt, h, w, t, dt, perm, city, zip] = d;
         const note = "StormView damage: " + (lt === "NONE" ? "none flagged" : String(lt).replace("_", " + ")) + " (hail indicators " + h + ", wind " + w + ", total " + t + ")" + (dt ? "; drone photo " + dt : "") + (perm ? "; roof permit " + perm : "") + ". Report link expired (StormView canceled Dec 2026).";
-        const cur = String(c.description || "");
+        let cur = String(c.description || "");
+        if (!dry) { const g = await fetch(BASE + "/contacts/" + c.jnid, { headers: H() }); if (g.ok) cur = String((await g.json()).description || ""); else { errors.push(c.jnid + ":read " + g.status); continue; } }
         if (!cur.includes("StormView damage:")) upd.description = (cur ? cur + "\n\n" : "") + note;
         if (city && (c.city !== city || String(c.zip || "").slice(0, 5) !== zip)) { upd.city = city; upd.zip = zip; cityFixed++; }
       } else unmatched.push(String(c.address_line1 || ""));
