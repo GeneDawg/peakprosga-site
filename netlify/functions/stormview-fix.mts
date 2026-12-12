@@ -16,7 +16,8 @@ export default async (req: Request) => {
     if (req.method === "GET") {
       const pick = (c: any) => Object.fromEntries(Object.entries(c).filter(([k]) => /sms|text|opt|source|desc|tag|consent|dnc|note|website/i.test(k)));
       const withSrc = rows.find((c: any) => c.source_name);
-      return Response.json({ count: rows.length, keys: Object.keys(rows[0] || {}), sample: pick(rows[0] || {}), withSource: withSrc ? pick(withSrc) : null });
+      const nk = (c: any) => String(c.address_line1 || "").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim() + "|" + String(c.zip || "").slice(0, 5);
+      return Response.json({ addrKeys: rows.map(nk), count: rows.length, keys: Object.keys(rows[0] || {}), sample: pick(rows[0] || {}), withSource: withSrc ? pick(withSrc) : null });
     }
     const body = await req.json();
     const dry = body.dryRun !== false;
