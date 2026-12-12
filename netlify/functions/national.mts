@@ -9,7 +9,7 @@ const STATES: { code: string; name: string; base: string; alt: string }[] = [
   { code: "SC", name: "South Carolina", base: "https://peakprossc.com", alt: "https://peakpros-sc.netlify.app" },
   { code: "FL", name: "Florida", base: "https://peakprosfl.com", alt: "https://peakprosfl.netlify.app" },
   { code: "AZ", name: "Arizona", base: "https://peakprosaz.com", alt: "https://peakprosaz.netlify.app" },
-  { code: "TX", name: "Texas", base: "https://peakproshouston.com", alt: "https://peakproshouston.netlify.app" },
+  { code: "TX", name: "Houston", base: "https://peakproshouston.com", alt: "https://peakproshouston.netlify.app" },
 ];
 
 const canon = (c: string) => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -31,19 +31,21 @@ async function loadFrom(s: (typeof STATES)[number], base: string, code: string):
   try {
     const lr = await fetch(`${base}/api/portal/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }), signal: ctl });
     const login: any = await lr.json().catch(() => ({}));
-    if (!lr.ok || !login.token) return { ...s, ok: false, error: login.error || `Sign-in failed (${lr.status})`, jobs: [] };
+    if (!lr.ok || !login.token) return { ...s, ok: false, error: login.error || `Sign-in failed (${lr.status})`, jobs: [], contractors: [] };
     const jr = await fetch(`${base}/api/portal/jobs?account=all&lite=1`, { headers: { authorization: `Bearer ${login.token}` }, signal: ctl });
     const body: any = await jr.json().catch(() => ({}));
-    if (!jr.ok) return { ...s, ok: false, error: body.error || `Could not load jobs (${jr.status})`, jobs: [] };
+    if (!jr.ok) return { ...s, ok: false, error: body.error || `Could not load jobs (${jr.status})`, jobs: [], contractors: [] };
     const names = new Map<string, string>((login.accounts || []).map((a: any) => [a.key, a.name]));
     const jobs = (body.jobs || []).map((j: any) => ({
       state: s.code, contractor: names.get(j.account) || (j.account === "unassigned" ? "Needs review" : j.account), number: j.number, owner: j.owner,
       address: j.address, assigned: j.assigned, fulfilled: j.fulfilled,
       invoice: j.invoice ? { total: j.invoice.total, paid: j.invoice.paid, due: j.invoice.due, date: j.invoice.date, paidDate: j.invoice.paidDate, isPaid: j.invoice.isPaid } : null,
     }));
-    return { ...s, ok: true, error: null, jobs };
+    // Every referral partner on the state site, including ones with no jobs yet.
+    const contractors = (login.accounts || []).map((a: any) => ({ key: a.key, name: a.name }));
+    return { ...s, ok: true, error: null, jobs, contractors };
   } catch (e: any) {
-    return { ...s, ok: false, retry: true, error: "Could not reach this state's site right now.", jobs: [] };
+    return { ...s, ok: false, retry: true, error: "Could not reach this state's site right now.", jobs: [], contractors: [] };
   }
 }
 
