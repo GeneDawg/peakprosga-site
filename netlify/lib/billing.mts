@@ -5,6 +5,7 @@
 //   createInvoiceFromEstimate(job, estimate): when the job reaches Job Completed, copies the estimate's lines into a
 //     Net 5 invoice (PORTAL_NET_DAYS) addressed to the contractor. Sending stays a one-click step in JobNimbus.
 import { notifyStaff } from "./notify.mts";
+import { estimateTerms } from "./estimate-terms.mts";
 import { accounts, env, fillContactIds, HttpError, jn, jnAll, peakSquares, type Account } from "./portal.mts";
 
 const JN_BASE = "https://app.jobnimbus.com/api1";
@@ -149,6 +150,7 @@ export async function buildEstimate(jobId: string, squares: number, opts: { skip
     date_estimate: now(),
     status: 1,
     template_id: estimateTemplate,
+    note: estimateTerms(NET_DAYS), // printed above the signature line: terms + acceptance (the layout's own sections do not come through the API)
   });
 
   // Eddie's task gets the confirmed labor.
