@@ -17,7 +17,7 @@ export const STATUS = {
   closed: Netlify.env.get("PORTAL_STATUS_CLOSED") || "Paid & Closed",
 };
 
-// Squares Shadie types into the JobNimbus Measurements tab ("Quick Squares (SQ)" first, then "Total Roof Area (SQ)").
+// Squares from the "Roof Squares" job field (the API can read it), then the Measurements tab ("Quick Squares (SQ)", "Total Roof Area (SQ)").
 // Field names can be changed with PORTAL_MEASURE_FIELDS (comma separated). Returns 0 when nothing usable is filled in.
 const norm2 = (k: string) => String(k).toLowerCase().replace(/[^a-z0-9]/g, "");
 export function measurementFields(job: any, depth = 3): Record<string, unknown> {
@@ -33,7 +33,7 @@ export function measurementFields(job: any, depth = 3): Record<string, unknown> 
   return out;
 }
 export function measuredSquares(job: any): number {
-  const wanted = (Netlify.env.get("PORTAL_MEASURE_FIELDS") || "Quick Squares (SQ),Total Roof Area (SQ)").split(",").map(norm2).filter(Boolean);
+  const wanted = (Netlify.env.get("PORTAL_MEASURE_FIELDS") || "Roof Squares,Quick Squares (SQ),Total Roof Area (SQ)").split(",").map(norm2).filter(Boolean);
   const found: Record<string, unknown> = {};
   const walk = (o: any, d: number) => {
     if (!o || typeof o !== "object" || d < 0) return;

@@ -69,7 +69,7 @@ export async function setStatus(job: any, status: string) {
 
 // Add-on services the contractor picks on the assignment form. Partner prices; no cost is ever stored on the estimate.
 export const WASH_PER_SQ = Number(Netlify.env.get("PORTAL_WASH_PER_SQ") || 35);
-export const TUNEUP_PRICE = { standard: Number(Netlify.env.get("PORTAL_TUNEUP_STANDARD") || 350), heavy: Number(Netlify.env.get("PORTAL_TUNEUP_HEAVY") || 550) };
+export const TUNEUP_PRICE = { standard: Number(Netlify.env.get("PORTAL_TUNEUP_STANDARD") || 375), heavy: Number(Netlify.env.get("PORTAL_TUNEUP_HEAVY") || 550) };
 export type Scope = { wash: "gdrr" | "contractor" | "none"; tuneup: "standard" | "heavy" | "contractor" | "none" };
 
 /** Reads the "Scope: wash=...; tuneup=..." line the intake writes into the job description. */
