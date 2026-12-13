@@ -91,6 +91,9 @@ export async function buildEstimate(jobId: string, squares: number, opts: { skip
     (e: any) => !e.is_archived && e.is_active !== false && !/void/i.test(String(e.status_name || "")) && (e.related || []).some((r: any) => r.id === job.jnid),
   );
   if (prior) throw new HttpError(409, `This job already has estimate #${prior.number}. Edit that one in JobNimbus, or void it first.`);
+  // Keep the job record complete: the squares the estimate is built from go into the "Roof Squares" job field.
+  if (Number(job["Roof Squares"]) !== sq)
+    await jnWrite("PUT", `/jobs/${job.jnid}`, { "Roof Squares": sq }).catch((e) => console.error("Roof Squares update failed", e));
   const products = await jnAll("/v2/products", {}, 5).catch(() => [] as any[]);
   const product =
     products.find((p: any) => p.name === PRODUCT_NAME && p.is_active !== false) ||
